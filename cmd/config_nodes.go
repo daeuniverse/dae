@@ -18,6 +18,7 @@ import (
 
 	"github.com/daeuniverse/dae/component/nativeapi"
 	"github.com/daeuniverse/dae/component/outbound/dialer"
+	"github.com/daeuniverse/dae/pkg/config_parser"
 	"github.com/sirupsen/logrus"
 )
 
@@ -767,6 +768,9 @@ func (e *configEditor) DeleteNode(ctx context.Context, req nativeapi.NodeDeleteR
 	}
 	updated, removed := removeNodeEntry(string(target.raw), ref.Name)
 	if !removed {
+		if err := e.rejectNodeInOtherSource(ctx, all, target.abs, req.NodeID, ref.Name); err != nil {
+			return nativeapi.NodeDeleteOutcome{}, err
+		}
 		// The index came from the running generation, which may still hold a
 		// node the file no longer defines (an edit that has not reloaded yet).
 		return nativeapi.NodeDeleteOutcome{}, nil
@@ -776,6 +780,38 @@ func (e *configEditor) DeleteNode(ctx context.Context, req nativeapi.NodeDeleteR
 		return nativeapi.NodeDeleteOutcome{}, err
 	}
 	return nativeapi.NodeDeleteOutcome{Accepted: accepted, Deleted: 1}, nil
+}
+
+func (e *configEditor) rejectNodeInOtherSource(ctx context.Context, all []configSourceFile, target, nodeID, name string) error {
+	for _, source := range all {
+		if source.abs == target {
+			continue
+		}
+		sections, err := config_parser.Parse(string(source.raw))
+		if err != nil {
+			return nativeapi.NewAPIError(409, "state_conflict", "the configuration changed while deleting the node; retry the delete")
+		}
+		for _, section := range sections {
+			if section.Name != "node" {
+				continue
+			}
+			for _, item := range section.Items {
+				param, ok := item.Value.(*config_parser.Param)
+				if !ok {
+					continue
+				}
+				matches := param.Key == name
+				if param.Key == "" {
+					id, err := validateNodeLink(ctx, e.log, param.Val)
+					matches = err == nil && id == nodeID
+				}
+				if matches {
+					return permissionDenied(fmt.Sprintf("the node is declared in %q; edit that source to delete it", e.scrub(source.path)), "unmanaged_node_source")
+				}
+			}
+		}
+	}
+	return nil
 }
 
 func (e *configEditor) lookupNode(index nodeIndexFunc, nodeID string) (nodeRef, bool, error) {

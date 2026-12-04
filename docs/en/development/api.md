@@ -57,8 +57,10 @@ through the API.
 `POST /api/v1/nodes` and `DELETE /api/v1/nodes/{node_id}` are implemented,
 gated on the configuration write switch: `nodes.can_manage` is true only with
 `api.config_write` and the managed layout. Both queue a reload and answer `202`
-with a `node_create` or `node_delete` operation; `DELETE` stays idempotent for an
-unknown id (`200 {"deleted": 0}`).
+with a `node_create` or `node_delete` operation when they change `config.d/node.dae`.
+`DELETE` returns `403 permission_denied` and names the declaring file if the
+node is defined in another module. It returns `200 {"deleted": 0}` for an unknown
+ID or a node already removed from disk but still loaded.
 
 `PATCH /api/v1/nodes/{node_id}` edits an inline node. The body is
 `{"name"?: string, "link"?: string}`: an omitted field (or an explicit `null`)

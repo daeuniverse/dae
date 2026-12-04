@@ -53,8 +53,9 @@ listener 的配置、认证、TLS、Host/Origin 校验与自托管前端见
 
 `POST /api/v1/nodes` 与 `DELETE /api/v1/nodes/{node_id}` 已实现，受配置写入闸门约束：
 `nodes.can_manage` 随 `api.config_write` 与受管目录布局一起为真。
-两者都排队一个 reload，分别以 `202` + `node_create` / `node_delete` 操作返回；
-`DELETE` 对未知 id 保持幂等（`200 {"deleted": 0}`）。
+两者修改 `config.d/node.dae` 后会排队重新加载，分别返回 `202` 及 `node_create` 或 `node_delete` 操作。
+节点由其他模块声明时，`DELETE` 返回 `403 permission_denied`，并在消息中指出文件。
+ID 未知，或节点已从磁盘移除但仍在运行配置中时，返回 `200 {"deleted": 0}`。
 
 `PATCH /api/v1/nodes/{node_id}` 编辑 inline 节点，body 为 `{"name"?: string, "link"?: string}`：
 缺省字段保留当前值（显式 `null` 同义），至少给一个。它同样排队一个 reload 并以 `202` + `node_update`
