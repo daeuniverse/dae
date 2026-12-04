@@ -11,7 +11,12 @@ import (
 	"github.com/daeuniverse/dae-config-dist/go/dae_config"
 )
 
-func Parse(in string) (sections []*Section, err error) {
+func Parse(in string) ([]*Section, error) {
+	return ParseSource(in, "")
+}
+
+// ParseSource records positions relative to the named configuration source.
+func ParseSource(in, file string) (sections []*Section, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			// The walker contains defensive panics and bare type assertions
@@ -34,6 +39,7 @@ func Parse(in string) (sections []*Section, err error) {
 	tree := parser.Start()
 
 	walker := NewWalker(parser)
+	walker.file = file
 	antlr.ParseTreeWalkerDefault.Walk(walker, tree)
 	if errorListener.ErrorBuilder.Len() != 0 {
 		return nil, fmt.Errorf("%v", errorListener.ErrorBuilder.String())

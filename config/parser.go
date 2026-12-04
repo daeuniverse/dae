@@ -47,6 +47,7 @@ func ParamParser(to reflect.Value, section *config_parser.Section, ignoreType []
 	type Field struct {
 		Val        reflect.Value
 		Annotation reflect.Value
+		Source     *config_parser.SourcePosition
 		Index      int
 		Set        bool
 		Repeatable bool
@@ -61,7 +62,7 @@ func ParamParser(to reflect.Value, section *config_parser.Section, ignoreType []
 		if !ok {
 			return fmt.Errorf("field \"%v\" has no mapstructure tag", structField.Name)
 		}
-		if key == "_" || key == "so_mark_from_dae_set" {
+		if key == "-" || key == "_" || key == "so_mark_from_dae_set" {
 			// omit
 			continue
 		}
@@ -72,6 +73,13 @@ func ParamParser(to reflect.Value, section *config_parser.Section, ignoreType []
 		}
 		_, repeatable := structField.Tag.Lookup("repeatable")
 		keyToField[key] = &Field{Val: field, Annotation: annotation, Index: i, Repeatable: repeatable}
+		if name := structField.Tag.Get("source"); name != "" {
+			origin := to.FieldByName(name)
+			if !origin.CanSet() || origin.Type() != reflect.TypeFor[config_parser.SourcePosition]() {
+				return fmt.Errorf("invalid source field %q for %s", name, key)
+			}
+			keyToField[key].Source = origin.Addr().Interface().(*config_parser.SourcePosition)
+		}
 
 		// Fill in default value before parsing section.
 		defaultValue, ok := structField.Tag.Lookup("default")
@@ -159,6 +167,9 @@ func ParamParser(to reflect.Value, section *config_parser.Section, ignoreType []
 						return fmt.Errorf("failed to parse \"%v\": value \"%v\" cannot be convert to %v", itemVal.Key, itemVal.Val, field.Val.Type().String())
 					}
 				}
+			}
+			if field.Source != nil {
+				*field.Source = item.Source
 			}
 			field.Set = true
 		case *config_parser.Section:

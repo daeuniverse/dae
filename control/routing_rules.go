@@ -19,6 +19,7 @@ type RoutingRuleSnapshot struct {
 	Expression string
 	Outbound   string
 	Must       bool
+	Source     config_parser.SourcePosition
 	// MustRules records the special outbound that sets the must flag and then
 	// keeps matching. Must alone cannot distinguish it from proxy(must), which
 	// stops at its own rule.
@@ -30,6 +31,7 @@ type RoutingRulesSnapshot struct {
 	GenerationID     string
 	Rules            []RoutingRuleSnapshot
 	FallbackOutbound string
+	FallbackSource   config_parser.SourcePosition
 }
 
 // snapshotConfiguredRules renders the rules exactly as the operator wrote them.
@@ -55,6 +57,7 @@ func snapshotConfiguredRules(rules []*config_parser.RoutingRule, fallback config
 			}
 		}
 		snapshots = append(snapshots, RoutingRuleSnapshot{
+			Source:     rule.Source,
 			Expression: rule.String(false, false, false),
 			Outbound:   outbound,
 			Must:       must,
@@ -81,6 +84,7 @@ func (c *ControlPlane) SnapshotRoutingRules() RoutingRulesSnapshot {
 		GenerationID:     c.routingGeneration,
 		Rules:            append([]RoutingRuleSnapshot(nil), c.routingRules...),
 		FallbackOutbound: c.routingFallback,
+		FallbackSource:   c.routingSource,
 	}
 }
 

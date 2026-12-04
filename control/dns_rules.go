@@ -15,6 +15,7 @@ type DnsRuleSnapshot struct {
 	Expression string
 	Action     string
 	Upstream   string
+	Source     config_parser.SourcePosition
 }
 
 // DnsRulesSnapshot is the complete DNS request/response rule dictionary.
@@ -36,8 +37,8 @@ func dnsRulesFromConfig(routing *config.DnsRouting, generation string) DnsRulesS
 	}
 	snapshot.Request = renderDnsRuleList(routing.Request.Rules)
 	snapshot.Response = renderDnsRuleList(routing.Response.Rules)
-	snapshot.RequestFallback = renderDnsFunction(routing.Request.Fallback)
-	snapshot.ResponseFallback = renderDnsFunction(routing.Response.Fallback)
+	snapshot.RequestFallback = renderDnsFunction(routing.Request.Fallback, routing.Request.FallbackSource)
+	snapshot.ResponseFallback = renderDnsFunction(routing.Response.Fallback, routing.Response.FallbackSource)
 	return snapshot
 }
 
@@ -48,6 +49,7 @@ func renderDnsRuleList(rules []*config_parser.RoutingRule) []DnsRuleSnapshot {
 			continue
 		}
 		snapshot := DnsRuleSnapshot{
+			Source:     rule.Source,
 			Expression: rule.String(false, false, false),
 			Action:     rule.Outbound.Name,
 		}
@@ -59,12 +61,13 @@ func renderDnsRuleList(rules []*config_parser.RoutingRule) []DnsRuleSnapshot {
 	return result
 }
 
-func renderDnsFunction(value config.FunctionOrString) DnsRuleSnapshot {
+func renderDnsFunction(value config.FunctionOrString, source config_parser.SourcePosition) DnsRuleSnapshot {
 	function, err := config.ParseFunctionOrString(value)
 	if err != nil || function == nil {
 		return DnsRuleSnapshot{}
 	}
 	snapshot := DnsRuleSnapshot{
+		Source:     source,
 		Expression: function.MarshalString(false, false, true),
 		Action:     function.Name,
 	}

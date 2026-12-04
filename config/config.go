@@ -120,12 +120,14 @@ type Group struct {
 }
 
 type DnsRequestRouting struct {
-	Rules    []*config_parser.RoutingRule `mapstructure:"_"`
-	Fallback FunctionOrString             `mapstructure:"fallback" required:""`
+	Rules          []*config_parser.RoutingRule `mapstructure:"_"`
+	Fallback       FunctionOrString             `mapstructure:"fallback" required:"" source:"FallbackSource"`
+	FallbackSource config_parser.SourcePosition `mapstructure:"-" json:"-"`
 }
 type DnsResponseRouting struct {
-	Rules    []*config_parser.RoutingRule `mapstructure:"_"`
-	Fallback FunctionOrString             `mapstructure:"fallback" required:""`
+	Rules          []*config_parser.RoutingRule `mapstructure:"_"`
+	Fallback       FunctionOrString             `mapstructure:"fallback" required:"" source:"FallbackSource"`
+	FallbackSource config_parser.SourcePosition `mapstructure:"-" json:"-"`
 }
 type DnsRouting struct {
 	Request  DnsRequestRouting  `mapstructure:"request"`
@@ -155,8 +157,9 @@ type Dns struct {
 }
 
 type Routing struct {
-	Rules    []*config_parser.RoutingRule `mapstructure:"_"`
-	Fallback FunctionOrString             `mapstructure:"fallback" default:"direct"`
+	Rules          []*config_parser.RoutingRule `mapstructure:"_"`
+	Fallback       FunctionOrString             `mapstructure:"fallback" default:"direct" source:"FallbackSource"`
+	FallbackSource config_parser.SourcePosition `mapstructure:"-" json:"-"`
 }
 
 type Config struct {

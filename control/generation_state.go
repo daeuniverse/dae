@@ -11,12 +11,14 @@ import (
 	"github.com/daeuniverse/dae/common/consts"
 	"github.com/daeuniverse/dae/component/outbound"
 	"github.com/daeuniverse/dae/component/routing"
+	"github.com/daeuniverse/dae/pkg/config_parser"
 )
 
 type controlPlaneGenerationState struct {
 	outbounds           []*outbound.DialerGroup
 	routingRules        []RoutingRuleSnapshot
 	routingFallback     string
+	routingSource       config_parser.SourcePosition
 	routingGeneration   string
 	dnsRules            DnsRulesSnapshot
 	referencedOutbounds map[string]struct{}
