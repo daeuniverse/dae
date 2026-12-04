@@ -139,7 +139,7 @@ func TestSelectGroupMapping(t *testing.T) {
 	require.False(t, capabilities.CanOverride)
 	require.False(t, capabilities.SupportsNestedGroups)
 	require.Empty(t, capabilities.MutableConfig)
-	require.Empty(t, capabilities.ProbeTransports)
+	require.Equal(t, []string{"tcp", "udp"}, capabilities.ProbeTransports)
 }
 
 func TestSelectGroupRuntimeSwitchChangesReportedSelection(t *testing.T) {
