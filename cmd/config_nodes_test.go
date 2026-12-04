@@ -9,6 +9,7 @@ import (
 	"context"
 	"errors"
 	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -216,6 +217,51 @@ func TestConfigDeleteNodeRemovesLine(t *testing.T) {
 	content, _ := os.ReadFile(target.abs)
 	if strings.Contains(string(content), "mock-01") {
 		t.Fatalf("node still present:\n%s", content)
+	}
+}
+
+func TestConfigDeleteNodeChecksOtherSources(t *testing.T) {
+	for _, tc := range []struct {
+		name    string
+		body    string
+		blocked bool
+	}{
+		{"named node", "node { mock-01: '" + mockLink + "' }\n", true},
+		{"keyless node", "node { '" + mockLink + "' }\n", true},
+		{"pending reload", "node { other: 'socks5://192.0.2.20:1080' }\n", false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			main, _ := newManagedTree(t)
+			modules := filepath.Join(filepath.Dir(main), "config.d")
+			// The managed layout requires the node section to come from one file.
+			if err := os.WriteFile(filepath.Join(modules, "node.dae"), nil, 0o600); err != nil {
+				t.Fatal(err)
+			}
+			const otherSource = "config.d/edge.dae"
+			if err := os.WriteFile(filepath.Join(filepath.Dir(main), otherSource), []byte(tc.body), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			ops := &fakeConfigOperations{}
+			e := newFlowEditor(t, main, true, ops)
+			ctx := context.Background()
+			id, err := validateNodeLink(ctx, e.log, mockLink)
+			if err != nil {
+				t.Fatal(err)
+			}
+			index := nodeIndexWith(map[string]nodeRef{id: {Name: "mock-01", ProviderID: inlineProviderID}})
+			outcome, err := e.DeleteNode(ctx, nativeapi.NodeDeleteRequest{NodeID: id}, index, nil)
+			if tc.blocked {
+				apiErr := flowAPIError(t, err)
+				if apiErr.Status != 403 || apiErr.Code != "permission_denied" || !strings.Contains(apiErr.Message, otherSource) {
+					t.Fatalf("expected 403 permission_denied naming %s, got %#v", otherSource, apiErr)
+				}
+			} else if err != nil {
+				t.Fatal(err)
+			}
+			if outcome.Deleted != 0 || ops.calls != 0 {
+				t.Fatalf("deleted = %d, reloads = %d; want neither", outcome.Deleted, ops.calls)
+			}
+		})
 	}
 }
 

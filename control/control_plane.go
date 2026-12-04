@@ -927,6 +927,7 @@ func NewControlPlaneWithContextOptions(
 			dnsRules:            dnsRulesFromConfig(&dnsConfig.Routing, routingGenerationID(policyIdentity.Epoch())),
 			routingRules:        routingRules,
 			routingFallback:     routingFallback,
+			routingSource:       routingA.FallbackSource,
 			routingGeneration:   routingGenerationID(policyIdentity.Epoch()),
 			referencedOutbounds: referencedOutbounds,
 			dialMode:            dialMode,

@@ -254,6 +254,9 @@ func (m *Marshaller) marshalParam(from reflect.Value, depth int) (err error) {
 		if !ok {
 			return fmt.Errorf("tag mapstructure is required")
 		}
+		if key == "-" {
+			continue
+		}
 		// Reserved field.
 		if key == "_" || key == "so_mark_from_dae_set" {
 			switch structField.Name {

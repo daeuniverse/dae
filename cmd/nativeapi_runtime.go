@@ -8,11 +8,13 @@ package cmd
 import (
 	"context"
 	"fmt"
+	"path/filepath"
 	"strconv"
 	"time"
 
 	"github.com/daeuniverse/dae/component/nativeapi"
 	"github.com/daeuniverse/dae/control"
+	"github.com/daeuniverse/dae/pkg/config_parser"
 )
 
 func (p *nativeAPIProvider) activeControlPlane() (*control.ControlPlane, error) {
@@ -35,6 +37,20 @@ func nativeAPISafeUInt(value int64) uint64 {
 	return uint64(value)
 }
 
+func (p *nativeAPIProvider) ruleSource(pos config_parser.SourcePosition) *nativeapi.RuleSource {
+	if pos.File == "" || pos.Line == 0 {
+		return nil
+	}
+	var mainFile string
+	if p.config != nil {
+		mainFile = filepath.Base(p.config.mainPath)
+	}
+	if hiddenConfigSource(pos.File, mainFile) {
+		return nil
+	}
+	return &nativeapi.RuleSource{File: pos.File, SourceID: sourceIDFor(pos.File), Line: pos.Line, Column: &pos.Column}
+}
+
 // RoutingRules projects the running generation's routing dictionary.
 func (p *nativeAPIProvider) RoutingRules(ctx context.Context) (nativeapi.RuleList, error) {
 	if err := ctx.Err(); err != nil {
@@ -44,11 +60,14 @@ func (p *nativeAPIProvider) RoutingRules(ctx context.Context) (nativeapi.RuleLis
 	if err != nil {
 		return nativeapi.RuleList{}, err
 	}
-	snapshot := plane.SnapshotRoutingRules()
+	return p.nativeRoutingRules(plane.SnapshotRoutingRules()), nil
+}
+
+func (p *nativeAPIProvider) nativeRoutingRules(snapshot control.RoutingRulesSnapshot) nativeapi.RuleList {
 	list := nativeapi.RuleList{
 		GenerationID: snapshot.GenerationID,
 		Rules:        make([]nativeapi.RoutingRule, 0, len(snapshot.Rules)+1),
-		Fallback:     nativeapi.RuleFallback{Outbound: snapshot.FallbackOutbound, Source: nil},
+		Fallback:     nativeapi.RuleFallback{Outbound: snapshot.FallbackOutbound, Source: p.ruleSource(snapshot.FallbackSource)},
 	}
 	for index, rule := range snapshot.Rules {
 		list.Rules = append(list.Rules, nativeapi.RoutingRule{
@@ -57,7 +76,7 @@ func (p *nativeAPIProvider) RoutingRules(ctx context.Context) (nativeapi.RuleLis
 			Expression: rule.Expression,
 			Outbound:   rule.Outbound,
 			Must:       rule.Must,
-			Source:     nil,
+			Source:     p.ruleSource(rule.Source),
 			Kind:       "rule",
 		})
 	}
@@ -68,10 +87,10 @@ func (p *nativeAPIProvider) RoutingRules(ctx context.Context) (nativeapi.RuleLis
 		Expression: "fallback: " + snapshot.FallbackOutbound,
 		Outbound:   snapshot.FallbackOutbound,
 		Must:       false,
-		Source:     nil,
+		Source:     list.Fallback.Source,
 		Kind:       "fallback",
 	})
-	return list, nil
+	return list
 }
 
 // RuntimeOutbounds projects the process-level per-outbound counters.

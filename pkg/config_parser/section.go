@@ -53,9 +53,15 @@ func NewSectionItem(section *Section) *Item {
 	}
 }
 
+type SourcePosition struct {
+	File         string
+	Line, Column uint64
+}
+
 type Item struct {
-	Type  ItemType
-	Value any
+	Type   ItemType
+	Value  any
+	Source SourcePosition `json:"-"`
 }
 
 func (i *Item) String(compact bool, quoteVal bool) string {
@@ -225,6 +231,7 @@ func (p *paramAndFunctions) String(compact bool, quoteVal bool) string {
 type RoutingRule struct {
 	AndFunctions []*Function
 	Outbound     Function
+	Source       SourcePosition `json:"-"`
 }
 
 func (r *RoutingRule) String(replaceParamWithN bool, compact bool, quoteVal bool) string {

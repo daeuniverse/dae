@@ -21,6 +21,7 @@ import (
 type Walker struct {
 	*dae_config.Basedae_configListener
 	parser antlr.Parser
+	file   string
 
 	Sections []*Section
 
@@ -31,6 +32,11 @@ func NewWalker(parser antlr.Parser) *Walker {
 	return &Walker{
 		parser: parser,
 	}
+}
+
+func (w *Walker) position(ctx antlr.ParserRuleContext) SourcePosition {
+	token := ctx.GetStart()
+	return SourcePosition{File: w.file, Line: uint64(token.GetLine()), Column: uint64(token.GetColumn() + 1)}
 }
 
 type paramParser struct {
@@ -257,6 +263,7 @@ func (w *Walker) parseRoutingRule(ctx dae_config.IRoutingRuleContext) *RoutingRu
 		return nil
 	}
 	return &RoutingRule{
+		Source:       w.position(ctx),
 		AndFunctions: andFunctions,
 		Outbound:     *outbound,
 	}
@@ -265,6 +272,12 @@ func (w *Walker) parseRoutingRule(ctx dae_config.IRoutingRuleContext) *RoutingRu
 type routingRuleOrDeclarationOrLiteralOrExpressionListParser struct {
 	Items  []*Item
 	Walker *Walker
+}
+
+func (p *routingRuleOrDeclarationOrLiteralOrExpressionListParser) addParam(param *Param, ctx antlr.ParserRuleContext) {
+	item := NewParamItem(param)
+	item.Source = p.Walker.position(ctx)
+	p.Items = append(p.Items, item)
 }
 
 func (p *routingRuleOrDeclarationOrLiteralOrExpressionListParser) Parse(ctx dae_config.IRoutingRuleOrDeclarationOrLiteralOrExpressionListContext) {
@@ -281,12 +294,9 @@ func (p *routingRuleOrDeclarationOrLiteralOrExpressionListParser) Parse(ctx dae_
 			if param == nil {
 				return
 			}
-			p.Items = append(p.Items, NewParamItem(param))
+			p.addParam(param, elem)
 		case *dae_config.LiteralContext:
-			p.Items = append(p.Items, NewParamItem(&Param{
-				Key: "",
-				Val: getValueFromLiteral(elem),
-			}))
+			p.addParam(&Param{Val: getValueFromLiteral(elem)}, elem)
 		case dae_config.IExpressionContext:
 			section := p.Walker.parseExpression(elem)
 			if section == nil {

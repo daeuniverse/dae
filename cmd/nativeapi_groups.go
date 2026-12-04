@@ -313,7 +313,7 @@ func groupCapabilitiesOf(item userGroup, patchEnabled bool) nativeapi.GroupCapab
 		CanOverride:          item.policy.Policy.SupportsOverride(),
 		SupportsNestedGroups: false,
 		MutableConfig:        mutableConfig,
-		ProbeTransports:      []string{},
+		ProbeTransports:      []string{"tcp", "udp"},
 	}
 }
 

@@ -131,7 +131,11 @@ func (m *Merger) readEntry(entry string) (err error) {
 			return err
 		}
 	}
-	entrySections, err := config_parser.Parse(string(b))
+	rel, err := filepath.Rel(absCleanPath(m.entryDir), absCleanPath(entry))
+	if err != nil {
+		return err
+	}
+	entrySections, err := config_parser.ParseSource(string(b), filepath.ToSlash(rel))
 	if err != nil {
 		return fmt.Errorf("failed to parse config file %v:\n%w", entry, err)
 	}

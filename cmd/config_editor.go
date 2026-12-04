@@ -243,11 +243,15 @@ func (e *configEditor) loadSources() ([]configSourceFile, error) {
 	return out, nil
 }
 
+func hiddenConfigSource(path, mainPath string) bool {
+	return path != mainPath && filepath.Base(path) == hiddenConfigSourceName
+}
+
 // visibleSources drops the hidden source. The main file is never hidden.
 func (e *configEditor) visibleSources(all []configSourceFile) []configSourceFile {
 	out := make([]configSourceFile, 0, len(all))
 	for _, s := range all {
-		if s.abs != e.mainPath && filepath.Base(s.abs) == hiddenConfigSourceName {
+		if hiddenConfigSource(s.abs, e.mainPath) {
 			continue
 		}
 		out = append(out, s)
@@ -452,7 +456,7 @@ func (e *configEditor) candidateOverrides(all []configSourceFile, reqs []nativea
 	var anonymous []anonymousValidationSource
 	hiddenIDs := map[string]bool{}
 	for _, s := range all {
-		if s.abs != e.mainPath && filepath.Base(s.abs) == hiddenConfigSourceName {
+		if hiddenConfigSource(s.abs, e.mainPath) {
 			hiddenIDs[s.id] = true
 		}
 	}
