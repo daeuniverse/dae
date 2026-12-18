@@ -11,9 +11,10 @@ starts, because replies injected from its `daens` network namespace re-enter the
 host through the `dae0` veth with a remote source address:
 `net.ipv4.conf.all.rp_filter = 0`, `net.ipv4.conf.all.arp_filter = 0`, and on
 `dae0` `rp_filter = 0`, `arp_filter = 0`, `accept_local = 1`, `disable_ipv6 = 0`
-and `forwarding = 1`. Inside its `daens` namespace, not on the host, dae also
-enables `net.ipv4.tcp_early_demux` and `net.ipv4.ip_early_demux` on a
-best-effort basis.
+and `forwarding = 1`. Inside its `daens` namespace, not on the host, dae sets
+`rp_filter = 0` on both `dae0peer` and `all` (the kernel uses the larger of the
+two), sets `accept_local = 1` on `dae0peer`, and enables
+`net.ipv4.tcp_early_demux` and `net.ipv4.ip_early_demux` on a best-effort basis.
 
 Recent Linux distributions disable IP forwarding by default. Enable it when
 setting up a router, gateway, VPN server, or dial-in server. Disable
