@@ -856,13 +856,45 @@ func (ns *DaeNetns) setupSysctl() (err error) {
 	}
 	defer func() { _ = netns.Set(ns.hostNs) }()
 
+	return applyDaensSysctls(writeDaensSysctl)
+}
+
+// daensSysctlWriter writes one sysctl value inside daens. watch selects whether
+// the sysctl watcher should keep the value in place.
+type daensSysctlWriter func(name, value string, watch bool) error
+
+// writeDaensSysctl is the production writer used by applyDaensSysctls.
+func writeDaensSysctl(name, value string, watch bool) error {
+	return sysctl.Keyf(name).Set(value, watch)
+}
+
+// applyDaensSysctls sets the sysctls dae requires inside daens. It must run
+// with daens as the current network namespace, so every key here is a daens
+// view; the watcher goroutine reads the host view and cannot see these nodes,
+// hence watch is false throughout.
+//
+// The writer is injected so the unit tests can record the writes: /proc/sys is
+// not writable for the unprivileged CI user.
+func applyDaensSysctls(write daensSysctlWriter) (err error) {
 	// *_early_demux is not mandatory, but it's recommended to enable it for better performance
-	_ = sysctl.Keyf("net.ipv4.tcp_early_demux").Set("1", false)
-	_ = sysctl.Keyf("net.ipv4.ip_early_demux").Set("1", false)
+	_ = write("net.ipv4.tcp_early_demux", "1", false)
+	_ = write("net.ipv4.ip_early_demux", "1", false)
+
+	// (ip net e daens) sysctl net.ipv4.conf.dae0peer.rp_filter=0
+	// (ip net e daens) sysctl net.ipv4.conf.all.rp_filter=0
+	// Effective rp_filter is max(all, <iface>). When the host sets
+	// net.ipv4.conf.default.rp_filter=1 (e.g. UFW), dae0peer inherits strict
+	// mode inside daens and drops redirected packets before tproxy receives them.
+	if err = write("net.ipv4.conf."+NsVethName+".rp_filter", "0", false); err != nil {
+		return fmt.Errorf("failed to set rp_filter for dae0peer: %w", err)
+	}
+	if err = write("net.ipv4.conf.all.rp_filter", "0", false); err != nil {
+		return fmt.Errorf("failed to set rp_filter for all in daens: %w", err)
+	}
 
 	// (ip net e daens) sysctl net.ipv4.conf.dae0peer.accept_local=1
 	// This is to prevent kernel from dropping skb due to "martian source" check: https://elixir.bootlin.com/linux/v6.6/source/net/ipv4/fib_frontend.c#L381
-	if err = sysctl.Keyf("net.ipv4.conf.%s.accept_local", NsVethName).Set("1", false); err != nil {
+	if err = write("net.ipv4.conf."+NsVethName+".accept_local", "1", false); err != nil {
 		return fmt.Errorf("failed to set accept_local for dae0peer: %w", err)
 	}
 	return

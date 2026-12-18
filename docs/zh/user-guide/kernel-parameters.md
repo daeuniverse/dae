@@ -5,7 +5,7 @@
 
 将 dae 所在设备作为路由器或其他中间设备，并绑定 LAN 接口时，需要调整 Linux 内核参数。
 
-无论该选项是否开启，dae 每次启动都会修改以下主机参数：`net.ipv4.conf.all.rp_filter = 0`、`net.ipv4.conf.all.arp_filter = 0`，以及 `dae0` 上的 `rp_filter = 0`、`arp_filter = 0`、`accept_local = 1`、`disable_ipv6 = 0`、`forwarding = 1`。原因是从它的 `daens` 网络命名空间注入的回复会经 `dae0` veth 以远端源地址重新进入主机。它还会在自己的 `daens` 命名空间内（而非主机上）尽力启用 `net.ipv4.tcp_early_demux` 和 `net.ipv4.ip_early_demux`。
+无论该选项是否开启，dae 每次启动都会修改以下主机参数：`net.ipv4.conf.all.rp_filter = 0`、`net.ipv4.conf.all.arp_filter = 0`，以及 `dae0` 上的 `rp_filter = 0`、`arp_filter = 0`、`accept_local = 1`、`disable_ipv6 = 0`、`forwarding = 1`。原因是从它的 `daens` 网络命名空间注入的回复会经 `dae0` veth 以远端源地址重新进入主机。它还会在自己的 `daens` 命名空间内（而非主机上）将 `dae0peer` 与 `all` 的 `rp_filter` 设为 `0`（内核取两者中的较大值）、将 `dae0peer` 的 `accept_local` 设为 `1`，并尽力启用 `net.ipv4.tcp_early_demux` 和 `net.ipv4.ip_early_demux`。
 
 较新的 Linux 发行版默认禁用 IP 转发。搭建 Linux 路由器、网关、VPN 服务器或普通拨入服务器时，需要启用转发。还应禁用 `send_redirects`，以保持设备的网关角色及正确的下游路由表。
 
