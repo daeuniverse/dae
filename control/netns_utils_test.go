@@ -225,3 +225,26 @@ func TestDaeNetnsSetupPublishesInitialSwitchFailure(t *testing.T) {
 		_ = ns.hostNs.Close()
 	}
 }
+
+func TestTxChecksumDisableFeatures(t *testing.T) {
+	features := map[string]bool{
+		"tx-checksum-ip-generic": true,
+		"tx-checksum-ipv4":       false,
+		"tx-checksum-ipv6":       false,
+		"tx-checksum-sctp":       true,
+		"rx-checksum":            true,
+	}
+	got := txChecksumDisableFeatures(features)
+	if len(got) != 2 || got["tx-checksum-ip-generic"] || got["tx-checksum-sctp"] {
+		t.Fatalf("unexpected disable set: %v", got)
+	}
+	if _, exists := got["tx-checksum-ip-generic"]; !exists {
+		t.Fatalf("expected tx-checksum-ip-generic in %v", got)
+	}
+	if _, exists := got["rx-checksum"]; exists {
+		t.Fatalf("rx-checksum must stay untouched: %v", got)
+	}
+	if empty := txChecksumDisableFeatures(map[string]bool{"rx-checksum": true}); len(empty) != 0 {
+		t.Fatalf("expected empty changes when TX offloads are off, got %v", empty)
+	}
+}

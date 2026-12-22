@@ -18,6 +18,7 @@ import (
 
 	"github.com/daeuniverse/dae/common/consts"
 	internal "github.com/daeuniverse/dae/pkg/ebpf_internal"
+	"github.com/safchain/ethtool"
 	"github.com/sirupsen/logrus"
 	"github.com/vishvananda/netlink"
 	"github.com/vishvananda/netns"
@@ -806,6 +807,12 @@ func (ns *DaeNetns) setupNetns() (err error) {
 	if err = netlink.LinkSetUp(ns.dae0peer); err != nil {
 		return fmt.Errorf("failed to set link dae0peer up: %w", err)
 	}
+	// Replies redirected from dae0 back to a WAN interface with BPF_F_INGRESS
+	// bypass egress checksum completion; disable TX checksum offload on the peer
+	// (both Netkit and veth) so packets leave daens with complete L4 checksums.
+	if err = disablePeerTxChecksum(NsVethName); err != nil && ns.log != nil {
+		ns.log.WithError(err).Debugf("failed to disable TX checksum offload on %s", NsVethName)
+	}
 	// re-fetch dae0peer to make sure we have the latest mac address
 	if ns.dae0peer, err = netlink.LinkByName(NsVethName); err != nil {
 		return fmt.Errorf("failed to get link dae0peer: %w", err)
@@ -991,4 +998,37 @@ func DeleteLink(name string) error {
 		return netlink.LinkDel(link)
 	}
 	return err
+}
+
+func txChecksumDisableFeatures(features map[string]bool) map[string]bool {
+	changes := make(map[string]bool)
+	for _, key := range []string{
+		"tx-checksum-ip-generic",
+		"tx-checksum-ipv4",
+		"tx-checksum-ipv6",
+		"tx-checksum-sctp",
+	} {
+		if features[key] {
+			changes[key] = false
+		}
+	}
+	return changes
+}
+
+// disablePeerTxChecksum disables TX checksum offload features on the daens peer link.
+func disablePeerTxChecksum(ifname string) error {
+	et, err := ethtool.NewEthtool()
+	if err != nil {
+		return err
+	}
+	defer et.Close()
+	features, err := et.Features(ifname)
+	if err != nil {
+		return err
+	}
+	changes := txChecksumDisableFeatures(features)
+	if len(changes) == 0 {
+		return nil
+	}
+	return et.Change(ifname, changes)
 }
