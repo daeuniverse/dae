@@ -65,7 +65,7 @@ func (c *controlPlaneCore) linkHdrLen(ifname string) (uint32, error) {
 	}
 	var linkHdrLen uint32
 	switch link.Attrs().EncapType {
-	case "none", "ipip", "ppp", "tun":
+	case "none", "ipip", "ppp", "tun", "rawip", "unknown519":
 		linkHdrLen = consts.LinkHdrLen_None
 	case "ether":
 		linkHdrLen = consts.LinkHdrLen_Ethernet
