@@ -335,6 +335,11 @@ func (c *DnsController) Handle_(ctx context.Context, dnsMessage *dnsmessage.Msg,
 
 func (c *DnsController) HandleWithResponseWriter_(ctx context.Context, dnsMessage *dnsmessage.Msg, req *udpRequest, responseWriter dnsmessage.ResponseWriter) (err error) {
 	c.requireStore()
+	c.dnsQueryTotal.Add(1)
+	c.dnsConcurrencyInFlight.Add(1)
+	defer c.dnsConcurrencyInFlight.Add(-1)
+	received := time.Now()
+	defer func() { c.observeDnsResponseLatency(time.Since(received)) }()
 	var started time.Time
 	if dnsLogActive() {
 		started = time.Now()
@@ -415,7 +420,11 @@ func (c *DnsController) HandleWithResponseWriter_(ctx context.Context, dnsMessag
 
 			// This goroutine performs the actual resolution.
 			// It returns the DNS response message, or an error.
-			return c.resolveForSingleflight(resCtx, dnsMessage, req, upstreamIndex, upstream, responseCacheKey)
+			msg, fromCache, lazy, resolveErr := c.resolveForSingleflight(resCtx, dnsMessage, req, upstreamIndex, upstream, responseCacheKey)
+			if resolveErr != nil {
+				return nil, resolveErr
+			}
+			return dnsSingleflightResult{msg: msg, fromCache: fromCache, lazy: lazy}, nil
 		})
 
 		if err != nil {
@@ -427,8 +436,8 @@ func (c *DnsController) HandleWithResponseWriter_(ctx context.Context, dnsMessag
 			return err
 		}
 
-		// res is the *dnsmessage.Msg
-		respMsg := res.(*dnsmessage.Msg)
+		result := res.(dnsSingleflightResult)
+		respMsg := result.msg
 		upstreamName := ""
 		if upstreamIndex == consts.DnsRequestOutboundIndex_AsIs {
 			upstreamName = "asis"
@@ -439,23 +448,20 @@ func (c *DnsController) HandleWithResponseWriter_(ctx context.Context, dnsMessag
 		if status == "" {
 			status = "NOERROR"
 		}
-		c.recordDnsLog(loggedQuestion, req, status, false, upstreamName, respMsg.Answer, started)
+		c.recordDnsLog(loggedQuestion, req, status, result.fromCache, upstreamName, respMsg.Answer, started)
 
 		// RFC 8305 resolution delay runs here, outside the singleflight leader:
 		// the shared resolution is complete, so waiting for the preferred
 		// address family only delays this delivery instead of stalling every
 		// follower behind the same key.
 		respMsg = c.applyPreferenceWait(respMsg)
+		// A replaced reply does not deliver the cached answer.
+		result.fromCache = result.fromCache && respMsg == result.msg
 
-		// Optimization: Try to get pre-packed response from cache after singleflight.
-		// This avoids another Pack() call which is common in high-concurrency scenarios.
-		if responseCacheKey != "" {
-			if resp, _ := c.LookupDnsRespCache_(dnsMessage, responseCacheKey, false); resp != nil {
-				if err = c.writeCachedResponse(resp, dnsMessage.Id, req, responseWriter, dnsMessage); err != nil {
-					return err
-				}
-				return nil
-			}
+		// The packed entry avoids another Pack(). The leader stores it after an
+		// upstream exchange, so its presence is not a cache hit.
+		if handled, herr := c.deliverSingleflightPackedCache(dnsMessage, req, responseWriter, responseCacheKey, result); handled {
+			return herr
 		}
 
 		// Write response.
@@ -463,7 +469,13 @@ func (c *DnsController) HandleWithResponseWriter_(ctx context.Context, dnsMessag
 		if responseWriter != nil {
 			respMsgUnique := respMsg.Copy()
 			respMsgUnique.Id = dnsMessage.Id
-			return responseWriter.WriteMsg(respMsgUnique)
+			if err = responseWriter.WriteMsg(respMsgUnique); err != nil {
+				return err
+			}
+			if result.fromCache {
+				c.noteDNSCacheServed(result.lazy)
+			}
+			return nil
 		}
 
 		// If no responseWriter (internal UDP path), pack and send directly.
@@ -489,6 +501,9 @@ func (c *DnsController) HandleWithResponseWriter_(ctx context.Context, dnsMessag
 		if err = sendRuntimeTrackedPkt(c.log, data, req.realDst, req.realSrc, req.replySoMark(), req.downloadRecorder()); err != nil {
 			return err
 		}
+		if result.fromCache {
+			c.noteDNSCacheServed(result.lazy)
+		}
 		return nil
 	}
 
@@ -502,33 +517,34 @@ func (c *DnsController) resolveForSingleflight(
 	upstreamIndex consts.DnsRequestOutboundIndex,
 	upstream *dns.Upstream,
 	responseCacheKey string,
-) (*dnsmessage.Msg, error) {
+) (msg *dnsmessage.Msg, fromCache bool, lazy bool, err error) {
 	// Preserve the second cache lookup from the former response-writer path.
 	// Another request may have populated the entry after the outer cache miss
 	// and before this singleflight leader starts upstream resolution.
 	if resp, needRefresh := c.LookupDnsRespCache_(dnsMessage, responseCacheKey, false); resp != nil {
+		lazy := needRefresh || c.dnsCacheEntryStale(responseCacheKey)
 		if needRefresh {
 			epoch := c.cacheEpochSnapshot()
 			go c.backgroundRefreshAt(responseCacheKey, dnsMessage, req, upstreamIndex, upstream, epoch)
 		}
 		respMsg := new(dnsmessage.Msg)
 		if err := respMsg.Unpack(resp); err != nil {
-			return nil, fmt.Errorf("unpack cached DNS response: %w", err)
+			return nil, false, false, fmt.Errorf("unpack cached DNS response: %w", err)
 		}
 		respMsg.Id = dnsMessage.Id
-		return respMsg, nil
+		return respMsg, true, lazy, nil
 	}
 
 	data, err := dnsMessage.Pack()
 	if err != nil {
-		return nil, fmt.Errorf("pack DNS packet: %w", err)
+		return nil, false, false, fmt.Errorf("pack DNS packet: %w", err)
 	}
 	// Capture the invalidation epoch before the exchange: a delete/flush that
 	// lands while it is in flight must not be undone by this answer.
 	resolutionEpoch := c.cacheEpochSnapshot()
 	resolution, err := c.resolveDNSUpstream(ctx, 0, req, data, upstream)
 	if err != nil {
-		return nil, err
+		return nil, false, false, err
 	}
 
 	respMsg := resolution.response
@@ -537,7 +553,7 @@ func (c *DnsController) resolveForSingleflight(
 	if err := c.storeResolvedResponse(respMsg, responseCacheKey, resolutionEpoch); err != nil {
 		c.noteDnsCacheStoreFailure("controller response", err)
 	}
-	return respMsg, nil
+	return respMsg, false, false, nil
 }
 
 // serveRejectWithWriter_ applies a routing-reject verdict if one was selected.
@@ -581,6 +597,7 @@ func (c *DnsController) serveFromRespCacheWithRefresh_(dnsMessage *dnsmessage.Ms
 	// instead of letting it pay the full delay. This is the delivery side, so
 	// the wake-up is not deferred behind the upstream resolution.
 	c.notifyPreferenceWait(dnsMessage)
+	lazy := needRefresh || c.dnsCacheEntryStale(responseCacheKey)
 	if needRefresh {
 		epoch := c.cacheEpochSnapshot()
 		go c.backgroundRefreshAt(responseCacheKey, dnsMessage, req, upstreamIndex, upstream, epoch)
@@ -588,6 +605,7 @@ func (c *DnsController) serveFromRespCacheWithRefresh_(dnsMessage *dnsmessage.Ms
 	if err := c.writeCachedResponse(resp, dnsMessage.Id, req, responseWriter, dnsMessage); err != nil {
 		return true, err
 	}
+	c.noteDNSCacheServed(lazy)
 	// A cache hit answers a real query, so it belongs in the DNS log like an
 	// upstream answer does. Returning before recording left /dns/log blind to
 	// every hit, which made a pure cache-serving resolver look idle.
@@ -760,12 +778,17 @@ func (c *DnsController) resolveDNSUpstream(
 	// Dial and send.
 	var respMsg *dnsmessage.Msg
 	var usedDialArg *dialArgument
-	respMsg, usedDialArg, err = c.forwardWithFallback(ctx, req, upstream, dialArg, data, isAsIs)
-	if err != nil {
-		return nil, err
-	}
-	if reqQuestion.Name != "" && !questionEchoMatches(reqQuestion, respMsg) {
-		return nil, fmt.Errorf("upstream %v reply does not echo the request question (possible spoofing or upstream cross-talk); dropped", upstreamName)
+	upstreamMetric := c.getOrCreateDnsUpstreamMetric(dnsUpstreamMetricLabel(upstream, isAsIs))
+	upstreamMetric.queryTotal.Add(1)
+	forwardStart := time.Now()
+	func() {
+		// A caller can recover a panic of the forwarder.
+		upstreamMetric.inFlight.Add(1)
+		defer upstreamMetric.inFlight.Add(-1)
+		respMsg, usedDialArg, err = c.forwardWithFallback(ctx, req, upstream, dialArg, data, isAsIs)
+	}()
+	if exchangeErr := c.finishDNSUpstreamExchange(upstreamMetric, upstreamName, forwardStart, reqQuestion, respMsg, err); exchangeErr != nil {
+		return nil, exchangeErr
 	}
 
 	networkType := &dialer.NetworkType{

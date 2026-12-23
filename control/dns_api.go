@@ -376,7 +376,7 @@ func (c *DnsController) QueryDns(ctx context.Context, domain string, qtypes []ui
 				result.Answers = resolution.response.Answer
 				break
 			}
-			response, resolveErr := c.resolveForSingleflight(ctx, msg, nil, upstreamIndex, upstream, responseCacheKey)
+			response, _, _, resolveErr := c.resolveForSingleflight(ctx, msg, nil, upstreamIndex, upstream, responseCacheKey)
 			if resolveErr != nil {
 				result.Status = dnsErrorStatus(resolveErr)
 				break

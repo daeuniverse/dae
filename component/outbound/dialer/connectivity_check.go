@@ -183,12 +183,20 @@ type collection struct {
 	MovingAverage     time.Duration
 	LastProbe         DialerProbeObservationSnapshot
 	Alive             atomic.Bool
+	// checks is guarded by collectionFineMu. Generations share the counters.
+	checks *checkCounters
+}
+
+type checkCounters struct {
+	total   atomic.Uint64
+	failure atomic.Uint64
 }
 
 func newCollection() *collection {
 	c := &collection{
 		AliveDialerSetSet: make(AliveDialerSetSet),
 		Latencies10:       NewLatenciesN(10),
+		checks:            &checkCounters{},
 	}
 	c.Alive.Store(true)
 	return c
@@ -196,6 +204,59 @@ func newCollection() *collection {
 
 func (d *Dialer) mustGetCollection(typ *NetworkType) *collection {
 	return d.collections[typ.Index()]
+}
+
+// GetCollectionState returns the health state of one collection. The last
+// latency comes from the last probe, so it is absent after a failed probe.
+// Latencies10 keeps only the successful ones.
+func (d *Dialer) GetCollectionState(typ *NetworkType) (alive bool, lastLatency, avg10, movingAvg time.Duration, hasLastLatency bool) {
+	d.collectionFineMu.RLock()
+	col := d.mustGetCollection(typ)
+	alive = col.Alive.Load()
+	movingAvg = col.MovingAverage
+	lastProbe := col.LastProbe
+	d.collectionFineMu.RUnlock()
+	if lastProbe.HasLatency {
+		lastLatency, hasLastLatency = lastProbe.Latency, true
+	}
+	avg10, _ = col.Latencies10.AvgLatency()
+	return
+}
+
+// GetCollectionCounters returns the number of checks with a verdict and the
+// number of failed checks.
+func (d *Dialer) GetCollectionCounters(typ *NetworkType) (checkTotal, checkFailureTotal uint64) {
+	d.collectionFineMu.RLock()
+	checks := d.mustGetCollection(typ).checks
+	d.collectionFineMu.RUnlock()
+	// Read failures first, so that they are never more than the total.
+	checkFailureTotal = checks.failure.Load()
+	return checks.total.Load(), checkFailureTotal
+}
+
+// ShareCheckCounters makes d count on the counters of previous. Sharing, not
+// copying: a check that the old generation finishes late stays in the total, so
+// the exported counter cannot go down.
+func (d *Dialer) ShareCheckCounters(previous *Dialer) {
+	if d == nil || previous == nil || d == previous {
+		return
+	}
+	// Do not hold the locks of two dialers at the same time.
+	var shared [len(d.collections)]*checkCounters
+	previous.collectionFineMu.RLock()
+	for i, col := range previous.collections {
+		if col != nil {
+			shared[i] = col.checks
+		}
+	}
+	previous.collectionFineMu.RUnlock()
+	d.collectionFineMu.Lock()
+	defer d.collectionFineMu.Unlock()
+	for i, col := range d.collections {
+		if col != nil && shared[i] != nil {
+			col.checks = shared[i]
+		}
+	}
 }
 
 func (d *Dialer) MustGetAlive(typ *NetworkType) bool {
@@ -1464,6 +1525,7 @@ func (d *Dialer) check(opts *CheckOption, isResuscitation bool, cycle *cycleResu
 	case ok && err == nil:
 		d.collectionFineMu.Lock()
 		collection := d.mustGetCollection(opts.networkType)
+		collection.checks.total.Add(1)
 		collection.LastProbe = DialerProbeObservationSnapshot{
 			CheckedAt:  checkedAt,
 			Alive:      true,
@@ -1507,6 +1569,8 @@ func (d *Dialer) check(opts *CheckOption, isResuscitation bool, cycle *cycleResu
 			Alive:     false,
 			Message:   err.Error(),
 		}
+		collection.checks.total.Add(1)
+		collection.checks.failure.Add(1)
 		d.collectionFineMu.Unlock()
 
 		// Failure: mark unavailable only if there's an actual error. Teardown

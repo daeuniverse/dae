@@ -676,3 +676,12 @@ func reportPacketPathPanic(path, taskKind string, panicCount *atomic.Uint64, rec
 		"stack":       string(debug.Stack()),
 	}).Error("recovered panic in packet path task")
 }
+
+// Count returns the number of active task queues.
+func (p *UdpTaskPool) Count() (n int) {
+	p.queues.Range(func(_, _ any) bool {
+		n++
+		return true
+	})
+	return n
+}
