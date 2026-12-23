@@ -19,6 +19,7 @@ func NewRegistry(state *State) *prometheus.Registry {
 		NewDnsCollector(state),
 		NewConnCollector(state),
 		NewDialerCollector(state),
+		NewSystemCollector(state),
 	)
 	return reg
 }

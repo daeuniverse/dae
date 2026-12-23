@@ -149,6 +149,7 @@ func TestNoDescriptorExportsLinkLabel(t *testing.T) {
 		"dialer":  NewDialerCollector(nil),
 		"conn":    NewConnCollector(nil),
 		"runtime": NewRuntimeCollector(nil),
+		"system":  NewSystemCollector(nil),
 	}
 	for collectorName, collector := range collectors {
 		labels := descriptorLabels(collector)
@@ -189,9 +190,12 @@ func TestDescribeCoversRequiredMetrics(t *testing.T) {
 	})
 }
 
-func TestRegistryHasConnAndDialerCollectors(t *testing.T) {
+func TestRegistryHasAllCollectors(t *testing.T) {
 	reg := NewRegistry(NewState(func() *control.ControlPlane { return nil }))
-	for _, collector := range []prometheus.Collector{NewConnCollector(nil), NewDialerCollector(nil), NewDnsCollector(nil)} {
+	for _, collector := range []prometheus.Collector{
+		NewRuntimeCollector(nil), NewConnCollector(nil), NewDialerCollector(nil),
+		NewDnsCollector(nil), NewSystemCollector(nil),
+	} {
 		var registered prometheus.AlreadyRegisteredError
 		if err := reg.Register(collector); !errors.As(err, &registered) {
 			t.Fatalf("%T is not registered: Register = %v", collector, err)
