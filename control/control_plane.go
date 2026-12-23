@@ -1189,6 +1189,7 @@ func (c *ControlPlane) InheritDialerHealthFrom(previous *ControlPlane) {
 		previousGroups[group.Name] = group
 	}
 
+	checkPairing := newCheckCounterPairing()
 	for _, group := range c.outbounds {
 		if group == nil {
 			continue
@@ -1197,6 +1198,7 @@ func (c *ControlPlane) InheritDialerHealthFrom(previous *ControlPlane) {
 		if oldGroup == nil {
 			continue
 		}
+		checkPairing.share(group.Dialers, oldGroup.Dialers)
 		fallback := group.CaptureReloadSelectionFallback()
 		oldDialers := make(map[string]*dialer.Dialer, len(oldGroup.Dialers))
 		for _, d := range oldGroup.Dialers {

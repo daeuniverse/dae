@@ -147,6 +147,13 @@ func (w *reloadWorker) run() {
 				w.reloadManager.failReloadAttempt(reloadErr)
 				continue
 			}
+			if endpointSettingsChanged(&w.conf.Global, &newConf.Global) {
+				reloadErr := fmt.Errorf("endpoint settings changed; restart dae to apply them")
+				w.reloadManager.setReloadError(reloadErr)
+				w.log.WithError(reloadErr).Warnln("[Reload] Refusing reload that changes endpoint settings")
+				w.reloadManager.failReloadAttempt(reloadErr)
+				continue
+			}
 		}
 		// Re-apply the new log level/formatter in place instead of swapping the
 		// w.log pointer: the signal loop and the fast-exit path read w.log
