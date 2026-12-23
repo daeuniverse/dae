@@ -533,6 +533,7 @@ func (r *Runner) Run() (err error) {
 			_ = c.Close()
 			return fmt.Errorf("initialize config editor: %w", err)
 		}
+		configSource.globalAtStart = conf.Global
 		server.SetConfigProvider(configSource)
 		// Node create and delete edit the same managed tree, and a provider
 		// refresh queues the reload the operations adapter owns.
@@ -555,6 +556,15 @@ func (r *Runner) Run() (err error) {
 			defer cancel()
 			if err := apiServer.Shutdown(ctx); err != nil {
 				log.WithError(err).Warnln("Failed to shut down native API")
+			}
+		}()
+	}
+	if metricsServer := startMetricsEndpoint(&conf.Global, runtimeSupervisor, log); metricsServer != nil {
+		defer func() {
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+			defer cancel()
+			if err := metricsServer.Shutdown(ctx); err != nil {
+				log.WithError(err).Warnln("Failed to shut down the metrics endpoint")
 			}
 		}()
 	}

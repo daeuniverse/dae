@@ -66,6 +66,13 @@ type Global struct {
 	BandwidthMaxRx      string        `mapstructure:"bandwidth_max_rx" default:"0"`
 	UDPHopInterval      time.Duration `mapstructure:"udphop_interval" default:"30s"`
 	BpfConnStateMapSize uint32        `mapstructure:"bpf_conn_state_map_size" default:"262144"`
+
+	EndpointListenAddress  string `mapstructure:"endpoint_listen_address"`
+	EndpointUsername       string `mapstructure:"endpoint_username"`
+	EndpointPasswordFile   string `mapstructure:"endpoint_password_file"`
+	EndpointTlsCertificate string `mapstructure:"endpoint_tls_certificate"`
+	EndpointTlsKey         string `mapstructure:"endpoint_tls_key"`
+	EndpointPrometheusPath string `mapstructure:"endpoint_prometheus_path" default:"/metrics"`
 }
 
 type FunctionOrString any

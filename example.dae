@@ -34,6 +34,22 @@ global {
     # Takes effect on fresh eBPF load or restart; same-port reload keeps the live map.
     bpf_conn_state_map_size: 262144
 
+    # Prometheus metrics endpoint. Set a listen address to enable it (disabled by default).
+    # A change of an endpoint_* value needs a restart of dae; reload refuses it.
+    # A change of the password file or certificate file content also needs a restart.
+    # Metrics show runtime details: keep it on loopback, or set
+    # endpoint_username/endpoint_password_file and TLS first.
+    #endpoint_listen_address: '127.0.0.1:5556'
+    # Username and password file must be set together.
+    #endpoint_username: ''
+    #endpoint_password_file: ''
+    # File permission policy: the certificate must not be writable by group or
+    # others; the private key and the password file must not be accessible by
+    # group or others (e.g. 0600).
+    #endpoint_tls_certificate: ''
+    #endpoint_tls_key: ''
+    #endpoint_prometheus_path: /metrics
+
     # Socket mark for dae-originated traffic.
     # If omitted, dae auto-selects an internal mark to prevent UDP self-capture.
     # Set a non-zero value to override that mark.

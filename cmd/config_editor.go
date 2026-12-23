@@ -75,6 +75,9 @@ type configEditor struct {
 	reload     *reloadManager
 	busy       func() bool
 	generation func() string
+
+	// globalAtStart holds the endpoint values that a reload cannot change.
+	globalAtStart config.Global
 }
 
 // configSourceFile is one loaded source with its raw bytes.
@@ -801,9 +804,16 @@ func (e *configEditor) lockConfigRead() func() {
 }
 
 // guardApiUnchanged refuses a candidate that would move the process-owned
-// listener settings. The API config cannot be changed through the config API, and
-// a node write is a config write too.
+// listener settings or the endpoint settings. The API config cannot be changed
+// through the config API, and a node write is a config write too.
 func (e *configEditor) guardApiUnchanged(candidate *config.Config) error {
+	// The reload refuses this change, so on disk it would fail every later reload.
+	if candidate != nil && endpointSettingsChanged(&e.globalAtStart, &candidate.Global) {
+		return &nativeapi.APIError{
+			Status: 403, Code: "permission_denied",
+			Message: "endpoint settings cannot be changed through the config API; edit the file and restart dae",
+		}
+	}
 	if candidate == nil || reflect.DeepEqual(candidate.Api, e.apiAtStart) {
 		return nil
 	}
